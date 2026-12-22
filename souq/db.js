@@ -31,7 +31,8 @@ export function openDb(dir) {
       name TEXT NOT NULL,
       city TEXT NOT NULL,
       address TEXT NOT NULL,
-      about TEXT NOT NULL DEFAULT ''
+      about TEXT NOT NULL DEFAULT '',
+      trial_ends_at INTEGER
     );
     CREATE TABLE IF NOT EXISTS products (
       id INTEGER PRIMARY KEY,
@@ -65,7 +66,13 @@ export function openDb(dir) {
       status TEXT NOT NULL,
       settled INTEGER NOT NULL DEFAULT 0,
       subtotal INTEGER NOT NULL,
-      fee INTEGER NOT NULL,
+      fee INTEGER NOT NULL,                      -- أجرة الكابتن كاملة
+      customer_fee INTEGER NOT NULL DEFAULT 0,   -- اللي دفعه الزبون منها
+      shop_share INTEGER NOT NULL DEFAULT 0,     -- حصة المحل من التوصيل المجاني
+      platform_share INTEGER NOT NULL DEFAULT 0, -- حصة المنصة منه
+      commission INTEGER NOT NULL DEFAULT 0,     -- نسبة المنصة، بتتثبّت وقت الطلب
+      delivered_at INTEGER,
+      invoice_id INTEGER REFERENCES invoices(id),
       name TEXT NOT NULL,
       phone TEXT NOT NULL,
       city TEXT NOT NULL,
@@ -78,6 +85,19 @@ export function openDb(dir) {
     CREATE INDEX IF NOT EXISTS orders_customer ON orders(customer_id);
     CREATE INDEX IF NOT EXISTS orders_shop ON orders(shop_id);
     CREATE INDEX IF NOT EXISTS orders_captain ON orders(captain_id);
+    CREATE TABLE IF NOT EXISTS invoices (
+      id INTEGER PRIMARY KEY,
+      shop_id INTEGER NOT NULL REFERENCES shops(id),
+      month TEXT NOT NULL,
+      orders INTEGER NOT NULL,
+      sales INTEGER NOT NULL,
+      commission INTEGER NOT NULL,
+      credit INTEGER NOT NULL,  -- حصة المنصة من التوصيل المجاني، بتنخصم للمحل
+      amount INTEGER NOT NULL,  -- commission - credit، وإذا سالب فهو للمحل على المنصة
+      created_at INTEGER NOT NULL,
+      paid_at INTEGER,
+      UNIQUE (shop_id, month)
+    );
     CREATE TABLE IF NOT EXISTS order_items (
       id INTEGER PRIMARY KEY,
       order_id INTEGER NOT NULL REFERENCES orders(id),
@@ -98,7 +118,22 @@ export function openDb(dir) {
       at INTEGER NOT NULL
     );
   `);
+  upgrade(db);
   return db;
+}
+
+/** بيضيف الأعمدة الجديدة لقاعدة بيانات انعملت قبل نظام الفواتير */
+function upgrade(db) {
+  const has = (table, column) => db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column);
+  if (!has('shops', 'trial_ends_at')) db.exec('ALTER TABLE shops ADD COLUMN trial_ends_at INTEGER');
+  if (!has('orders', 'customer_fee')) {
+    transaction(db, () => {
+      for (const c of ['customer_fee', 'shop_share', 'platform_share', 'commission']) db.exec(`ALTER TABLE orders ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
+      db.exec('ALTER TABLE orders ADD COLUMN delivered_at INTEGER');
+      db.exec('ALTER TABLE orders ADD COLUMN invoice_id INTEGER REFERENCES invoices(id)');
+      db.exec(`UPDATE orders SET customer_fee = fee, delivered_at = CASE WHEN status = 'delivered' THEN updated_at END`);
+    });
+  }
 }
 
 export function transaction(db, fn) {

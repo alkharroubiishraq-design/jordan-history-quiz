@@ -21,10 +21,23 @@ const orders = need(async () => {
   newOrders = r.orders.filter(o => o.status === 'new').length;
   return html`<h1>الطلبات</h1><div class="figures"><div><span class="soft">مبيعاتك</span><b>${money(r.sales)}</b></div><div><span class="soft">إلك مع الكباتن</span><b>${money(r.due)}</b></div></div>
     ${r.orders.length ? r.orders.map(o => html`<section class="panel stack"><div class="row between"><div><h2>طلب <span class="num">${o.id}</span></h2><span class="soft small">${o.name}، ${o.city}، ${when(o.created_at)}</span></div>${statusTag(o.status)}</div>
-      ${itemRows(o.items)}${sumRow('ثمن البضاعة', o.subtotal, 'total')}
+      ${itemRows(o.items)}${sumRow('ثمن البضاعة', o.subtotal, 'total')}${o.shop_share ? sumRow('حصتك من التوصيل المجاني', -o.shop_share) : ''}${o.commission ? sumRow(`نسبة سوقنا ${state.config.commissionPercent}%`, -o.commission) : ''}
       ${o.captain && !['delivered', 'returned'].includes(o.status) ? html`<div class="row between"><span>الكابتن: ${o.captain}</span>${tel(o.captain_phone)}</div>` : ''}
-      ${o.status === 'delivered' ? o.settled ? html`<p class="soft">استلمت المبلغ.</p>` : html`<div class="row between"><span>المبلغ مع الكابتن ${o.captain}</span>${btn('settle', o.id, 'استلمت المبلغ', 'alt')}</div>` : ''}
+      ${o.status === 'delivered' ? o.settled ? html`<p class="soft">استلمت المبلغ.</p>` : html`<div class="row between"><span>مع الكابتن ${o.captain}: <b>${money(o.subtotal + o.customer_fee - o.fee)}</b>${o.fee > o.customer_fee ? html`<br><span class="soft small">بعد ما أخذ أجرة التوصيل المجاني ${money(o.fee)}</span>` : ''}</span>${btn('settle', o.id, 'استلمت المبلغ', 'alt')}</div>` : ''}
       ${ACTIONS[o.status] ? html`<div class="row">${ACTIONS[o.status](o.id)}</div>` : ''}</section>`) : empty('ما في طلبات لسا', 'ارفع بضاعتك، وأول طلب رح يظهر هون.', html`<a class="btn" href="#/edit">ضيف منتج</a>`)}`;
+});
+
+const monthName = m => new Date(`${m}-15T00:00:00Z`).toLocaleDateString('ar-JO-u-nu-latn', { month: 'long', year: 'numeric' });
+const bill = b => html`${sumRow(`مبيعات (عدد الطلبات ${b.orders})`, b.sales)}${sumRow('نسبة سوقنا', b.commission)}${b.credit ? sumRow('حصة سوقنا من التوصيل المجاني', -b.credit) : ''}
+  ${b.amount < 0 ? sumRow('إلك على سوقنا', -b.amount, 'total') : sumRow('المطلوب منك', b.amount, 'total')}
+  ${b.lines.length ? html`<details><summary>تفاصيل الطلبات</summary><div class="stack" style="margin-top:10px">${b.lines.map(o => html`<div class="sum small"><span>طلب <span class="num">${o.id}</span>، ${when(o.delivered_at)}</span><span>${money(o.subtotal)}، النسبة ${money(o.commission)}</span></div>`)}</div></details>` : ''}`;
+const invoices = need(async () => {
+  const r = await api('GET', 'merchant/invoices'), c = state.config, date = r.trial_ends_at && new Date(r.trial_ends_at).toLocaleDateString('ar-JO-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+  return html`<h1>الفواتير</h1><p class="note">${!r.trial_ends_at ? `محلك معفي من النسبة بعد تفعيل حسابك (عدد الشهور: ${c.commissionFreeMonths})، وبعدها ${c.commissionPercent}% من ثمن كل طلب بيتسلّم.`
+      : r.trial_ends_at > Date.now() ? `محلك معفي من النسبة لحد ${date}. بعدها النسبة ${c.commissionPercent}% من ثمن كل طلب بيتسلّم.` : `النسبة ${c.commissionPercent}% من ثمن كل طلب بيتسلّم.`}
+      التوصيل مجاني للزبون من ${money(c.freeDeliveryFrom)}، وتكلفته بالنص بينك وبين سوقنا.</p>
+    <section class="panel stack"><h2>هالشهر لحد هلأ</h2>${bill(r.current)}<p class="soft small">الفاتورة بتطلع أول الشهر الجاي.</p></section>
+    ${r.invoices.map(i => html`<section class="panel stack"><div class="row between"><h2>${monthName(i.month)}</h2><span class="status ${i.paid_at ? 'good' : 'hot'}">${i.amount === 0 ? 'ما عليها إشي' : i.paid_at ? 'مدفوعة' : i.amount < 0 ? 'رصيد إلك' : 'بانتظار الدفع'}</span></div>${bill(i)}</section>`)}`;
 });
 
 const products = need(async () => {
@@ -65,11 +78,11 @@ const drawVariants = () => { document.querySelector('#variants').innerHTML = htm
 const drawTry = () => { document.querySelector('#try').innerHTML = html`${tryPart()}`; };
 
 start({
-  intro: 'اعرض بضاعة محلك لكل الأردن، والكابتن بيوصّلها.',
-  tabs: () => [['', 'الطلبات', 'list', newOrders], ['products', 'بضاعتي', 'shirt'], ['shop', 'محلي', 'home']],
+  intro: c => `اعرض بضاعة محلك لكل الأردن، والكابتن بيوصّلها. التسجيل مجاني، وفي فترة أولى بدون نسبة (عدد الشهور: ${c.commissionFreeMonths})، وبعدها ${c.commissionPercent}% من كل طلب بيتسلّم. التوصيل المجاني للطلبات الكبيرة تكلفته بالنص بينا.`,
+  tabs: () => [['', 'الطلبات', 'list', newOrders], ['products', 'بضاعتي', 'shirt'], ['invoices', 'الفواتير', 'cash'], ['shop', 'محلي', 'home']],
   poll: [''],
   routes: {
-    '': orders, products, edit,
+    '': orders, products, edit, invoices,
     shop: need(async () => {
       const s = state.user.shop;
       return html`<h1>محلي</h1><form data-form="shop">${field('اسم المحل', 'name', 'required', s.name)}<label class="f">المحافظة<select name="city">${options(state.config.cities, s.city)}</select></label>

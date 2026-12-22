@@ -6,7 +6,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, transaction } from './db.js';
-import { APP_NAME, CATEGORIES, CITIES, deliveryFee } from './config.js';
+import {
+  APP_NAME, CATEGORIES, CITIES, COMMISSION_FREE_MONTHS, COMMISSION_PERCENT, deliveryFee, FREE_DELIVERY_FROM, FREE_DELIVERY_SHOP_SHARE,
+} from './config.js';
 
 const scrypt = promisify(scryptCb), gzip = promisify(gzipCb);
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
@@ -66,6 +68,15 @@ function imageType(buf) {
   return null;
 }
 
+// ---------- الفواتير ----------
+const ammanMonth = ms => new Date(ms + 3 * 3600e3).toISOString().slice(0, 7); // توقيت الأردن UTC+3
+function trialEnd(start) {
+  const d = new Date(start), day = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() + COMMISSION_FREE_MONTHS);
+  if (d.getUTCDate() !== day) d.setUTCDate(0); // 31 كانون الأول + شهرين = آخر شباط
+  return d.getTime();
+}
+
 // ---------- مسار الطلب ----------
 // new ← accepted ← ready ← assigned ← picked ← delivered
 // وإذا الزبون رفض الاستلام: picked ← returning ← returned
@@ -89,7 +100,7 @@ const ACTIONS = {
   },
 };
 
-export async function createApp({ dataDir, admin, secureCookies = false }) {
+export async function createApp({ dataDir, admin, secureCookies = false, clock = Date.now }) {
   const db = openDb(dataDir);
   const stmts = new Map();
   const q = sql => stmts.get(sql) ?? (stmts.set(sql, db.prepare(sql)), stmts.get(sql));
@@ -103,6 +114,37 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
     run(`INSERT INTO users (role,name,phone,password,city,status,created_at) VALUES ('admin','الإدارة',?,?,?,'active',?)
          ON CONFLICT (phone, role) DO UPDATE SET password = excluded.password`, p, await hashPassword(admin.password), CITIES[0], Date.now());
   }
+
+  // محلات اشتغلت قبل نظام النسبة: فترتها المجانية بتبلّش من هلأ
+  run(`UPDATE shops SET trial_ends_at = ? WHERE trial_ends_at IS NULL AND owner_id IN (SELECT id FROM users WHERE status = 'active')`, trialEnd(clock()));
+
+  // المبلغ اللي الكابتن بيسلّمه للمحل: كل اللي قبضه ناقص أجرته
+  const HANDOVER = 'subtotal + customer_fee - fee';
+  /** بيطلّع فاتورة لكل محل عن كل شهر خلص. الشهر الحالي ما بينفوتر */
+  function issueInvoices() {
+    transaction(db, () => {
+      const current = ammanMonth(clock()), bills = new Map();
+      for (const o of all(`SELECT id, shop_id, subtotal, commission, platform_share, delivered_at FROM orders WHERE status = 'delivered' AND invoice_id IS NULL`)) {
+        const month = ammanMonth(o.delivered_at), key = `${o.shop_id}|${month}`;
+        if (month >= current) continue;
+        if (!bills.has(key)) bills.set(key, { shop: o.shop_id, month, ids: [], sales: 0, commission: 0, credit: 0 });
+        const b = bills.get(key);
+        b.ids.push(o.id);
+        b.sales += o.subtotal;
+        b.commission += o.commission;
+        b.credit += o.platform_share;
+      }
+      for (const b of bills.values()) {
+        const amount = b.commission - b.credit, now = clock();
+        const { lastInsertRowid: id } = run('INSERT INTO invoices (shop_id,month,orders,sales,commission,credit,amount,created_at,paid_at) VALUES (?,?,?,?,?,?,?,?,?)',
+          b.shop, b.month, b.ids.length, b.sales, b.commission, b.credit, amount, now, amount === 0 ? now : null);
+        for (const o of b.ids) run('UPDATE orders SET invoice_id = ? WHERE id = ?', id, o);
+      }
+    });
+  }
+  issueInvoices();
+  const invoiceTimer = setInterval(() => { try { issueInvoices(); } catch (e) { console.error(e); } }, 3600e3);
+  invoiceTimer.unref();
 
   // ---------- الجلسات ----------
   const attempts = new Map();
@@ -187,16 +229,26 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
       const id = int(it?.variant, 'المنتج', 1, Number.MAX_SAFE_INTEGER), qty = int(it?.qty, 'الكمية', 1, 99);
       if (seen.has(id)) fail(400, 'في منتج مكرر بالسلة');
       seen.add(id);
-      const v = one(`SELECT v.id AS variant, v.size, v.color, v.stock, p.id AS product, p.name, p.image, p.price, s.id AS shop_id, s.name AS shop, s.city
+      const v = one(`SELECT v.id AS variant, v.size, v.color, v.stock, p.id AS product, p.name, p.image, p.price, s.id AS shop_id, s.name AS shop, s.city, s.trial_ends_at
         FROM variants v JOIN products p ON p.id = v.product_id JOIN shops s ON s.id = p.shop_id JOIN users u ON u.id = s.owner_id
         WHERE v.id = ? AND ${LIVE}`, id);
       if (!v || v.stock < qty) { problems.push({ variant: id, available: v?.stock ?? 0 }); continue; }
-      if (!groups.has(v.shop_id)) groups.set(v.shop_id, { shop_id: v.shop_id, shop: v.shop, city: v.city, items: [], subtotal: 0, fee: deliveryFee(v.city, city) });
+      if (!groups.has(v.shop_id)) groups.set(v.shop_id, { shop_id: v.shop_id, shop: v.shop, city: v.city, trial_ends_at: v.trial_ends_at, items: [], subtotal: 0 });
       const g = groups.get(v.shop_id);
-      g.items.push({ ...v, qty });
+      const { trial_ends_at, ...item } = v;
+      g.items.push({ ...item, qty });
       g.subtotal += v.price * qty;
     }
     const list = [...groups.values()];
+    for (const g of list) {
+      g.captain_fee = deliveryFee(g.city, city);
+      const free = g.subtotal >= FREE_DELIVERY_FROM;
+      g.fee = free ? 0 : g.captain_fee;
+      g.to_free = free ? 0 : FREE_DELIVERY_FROM - g.subtotal;
+      g.shop_share = free ? Math.round(g.captain_fee * FREE_DELIVERY_SHOP_SHARE) : 0;
+      g.platform_share = free ? g.captain_fee - g.shop_share : 0;
+      g.commission = g.trial_ends_at !== null && clock() >= g.trial_ends_at ? Math.round((g.subtotal * COMMISSION_PERCENT) / 100) : 0;
+    }
     return { groups: list, problems, total: list.reduce((s, g) => s + g.subtotal + g.fee, 0) };
   }
 
@@ -217,20 +269,20 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
         fail(409, action === 'claim' ? 'سبقك كابتن ثاني على هالطلب' : 'حالة الطلب تغيّرت، حدّث الصفحة');
       }
       const captain = action === 'claim' ? user.id : action === 'release' ? null : o.captain_id;
-      run('UPDATE orders SET status = ?, captain_id = ?, settled = ?, updated_at = ? WHERE id = ?',
-        rule.to, captain, action === 'settle' ? 1 : o.settled, Date.now(), o.id);
+      run('UPDATE orders SET status = ?, captain_id = ?, settled = ?, updated_at = ?, delivered_at = ? WHERE id = ?',
+        rule.to, captain, action === 'settle' ? 1 : o.settled, clock(), action === 'deliver' ? clock() : o.delivered_at, o.id);
       if (rule.restock) {
         run(`UPDATE variants SET stock = stock + (SELECT i.qty FROM order_items i WHERE i.order_id = ?1 AND i.variant_id = variants.id)
           WHERE id IN (SELECT variant_id FROM order_items WHERE order_id = ?1)`, o.id);
       }
-      run('INSERT INTO order_events (order_id,user_id,action,at) VALUES (?,?,?,?)', o.id, user.id, action, Date.now());
+      run('INSERT INTO order_events (order_id,user_id,action,at) VALUES (?,?,?,?)', o.id, user.id, action, clock());
       return { ok: true, status: rule.to };
     });
   }
 
   // ---------- المسارات ----------
   const routes = {
-    'GET /api/config': () => ({ name: APP_NAME, cities: CITIES, categories: CATEGORIES }),
+    'GET /api/config': () => ({ name: APP_NAME, cities: CITIES, categories: CATEGORIES, freeDeliveryFrom: FREE_DELIVERY_FROM, commissionPercent: COMMISSION_PERCENT, commissionFreeMonths: COMMISSION_FREE_MONTHS }),
 
     'POST /api/register': async ctx => {
       const b = ctx.body;
@@ -292,7 +344,11 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
     'GET /api/shops/:id': ctx => one(`SELECT s.id, s.name, s.city, s.address, s.about FROM shops s JOIN users u ON u.id = s.owner_id
       WHERE s.id = ? AND u.status = 'active'`, ctx.id) ?? fail(404, 'المحل مش موجود'),
 
-    'POST /api/quote': ctx => quote(ctx.body.items, oneOf(ctx.body.city, CITIES, 'المحافظة')),
+    'POST /api/quote': ctx => {
+      const r = quote(ctx.body.items, oneOf(ctx.body.city, CITIES, 'المحافظة'));
+      // حسابات المنصة مع المحل ما بتطلع للزبون
+      return { ...r, groups: r.groups.map(({ shop_id, shop, city, items, subtotal, fee, to_free }) => ({ shop_id, shop, city, items, subtotal, fee, to_free })) };
+    },
     'POST /api/orders': ctx => {
       const u = need(ctx, 'customer'), b = ctx.body;
       const d = {
@@ -303,11 +359,11 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
         const r = quote(b.items, d.city);
         if (r.problems.length) fail(409, 'في منتجات خلصت أو كميتها قلّت، راجع السلة');
         if (r.total !== b.total) fail(409, 'الأسعار تغيّرت، راجع المجموع قبل ما تأكد');
-        const now = Date.now();
+        const now = clock();
         // كل محل بينعمله طلب مستقل لأن كل واحد إله توصيلة
         const ids = r.groups.map(g => {
-          const { lastInsertRowid: id } = run(`INSERT INTO orders (customer_id,shop_id,status,subtotal,fee,name,phone,city,area,address,note,created_at,updated_at)
-            VALUES (?,?,'new',?,?,?,?,?,?,?,?,?,?)`, u.id, g.shop_id, g.subtotal, g.fee, d.name, d.phone, d.city, d.area, d.address, d.note, now, now);
+          const { lastInsertRowid: id } = run(`INSERT INTO orders (customer_id,shop_id,status,subtotal,fee,customer_fee,shop_share,platform_share,commission,name,phone,city,area,address,note,created_at,updated_at)
+            VALUES (?,?,'new',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, u.id, g.shop_id, g.subtotal, g.captain_fee, g.fee, g.shop_share, g.platform_share, g.commission, d.name, d.phone, d.city, d.area, d.address, d.note, now, now);
           for (const i of g.items) {
             run('INSERT INTO order_items (order_id,variant_id,name,image,size,color,price,qty) VALUES (?,?,?,?,?,?,?,?)', id, i.variant, i.name, i.image, i.size, i.color, i.price, i.qty);
             run('UPDATE variants SET stock = stock - ? WHERE id = ?', i.qty, i.variant);
@@ -318,7 +374,7 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
       });
     },
     'GET /api/orders': ctx => withItems(all(`${ORDER} WHERE o.customer_id = ? ORDER BY o.id DESC LIMIT 100`, need(ctx, 'customer').id))
-      .map(({ customer_id, captain_id, settled, shop_address, ...o }) => o),
+      .map(({ customer_id, captain_id, settled, shop_address, fee, shop_share, platform_share, commission, invoice_id, ...o }) => o),
     'POST /api/orders/:id/:action': ctx => act(need(ctx, 'customer'), ctx.id, ctx.action),
 
     'GET /api/merchant/products': ctx => all(`${CARD} WHERE u.id = ? ORDER BY p.id DESC`, need(ctx, 'merchant', { pendingOk: true }).id)
@@ -342,23 +398,38 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
     },
     'GET /api/merchant/orders': ctx => {
       const shop = shopOf(need(ctx, 'merchant', { pendingOk: true }));
-      const sum = one(`SELECT COALESCE(SUM(subtotal),0) AS sales, COALESCE(SUM(CASE WHEN settled = 0 THEN subtotal END),0) AS due
+      const sum = one(`SELECT COALESCE(SUM(subtotal),0) AS sales, COALESCE(SUM(CASE WHEN settled = 0 THEN ${HANDOVER} END),0) AS due
         FROM orders WHERE shop_id = ? AND status = 'delivered'`, shop.id);
       const orders = withItems(all(`${ORDER} WHERE o.shop_id = ? ORDER BY o.id DESC LIMIT 200`, shop.id));
       return { ...sum, orders };
     },
     'POST /api/merchant/orders/:id/:action': ctx => act(need(ctx, 'merchant'), ctx.id, ctx.action),
 
+    'GET /api/merchant/invoices': ctx => {
+      const shop = shopOf(need(ctx, 'merchant', { pendingOk: true }));
+      issueInvoices();
+      const line = 'id, invoice_id, subtotal, commission, platform_share, shop_share, delivered_at';
+      const open = all(`SELECT ${line} FROM orders WHERE shop_id = ? AND status = 'delivered' AND invoice_id IS NULL ORDER BY delivered_at`, shop.id);
+      const add = k => open.reduce((s, o) => s + o[k], 0);
+      return {
+        trial_ends_at: shop.trial_ends_at,
+        current: { orders: open.length, sales: add('subtotal'), commission: add('commission'), credit: add('platform_share'), amount: add('commission') - add('platform_share'), lines: open },
+        invoices: all('SELECT * FROM invoices WHERE shop_id = ? ORDER BY month DESC LIMIT 24', shop.id)
+          .map(i => ({ ...i, lines: all(`SELECT ${line} FROM orders WHERE invoice_id = ? ORDER BY delivered_at`, i.id) })),
+      };
+    },
+
     'GET /api/captain/orders': ctx => {
       const u = need(ctx, 'captain');
       // عنوان الزبون ورقمه ما بينكشفوا إلا بعد ما الكابتن يستلم الطلب
-      const available = all(`SELECT o.id, o.status, o.subtotal, o.fee, o.city, o.area, s.name AS shop, s.city AS shop_city, s.address AS shop_address,
+      const available = all(`SELECT o.id, o.status, o.subtotal, o.fee, o.customer_fee, o.city, o.area, s.name AS shop, s.city AS shop_city, s.address AS shop_address,
           (SELECT SUM(qty) FROM order_items WHERE order_id = o.id) AS pieces
         FROM orders o JOIN shops s ON s.id = o.shop_id WHERE o.status = 'ready' AND s.city = ? ORDER BY o.updated_at LIMIT 100`, u.city);
-      const mine = withItems(all(`${ORDER} WHERE o.captain_id = ? AND o.status IN ('assigned','picked','returning') ORDER BY o.id`, u.id));
+      const mine = withItems(all(`${ORDER} WHERE o.captain_id = ? AND o.status IN ('assigned','picked','returning') ORDER BY o.id`, u.id))
+        .map(({ shop_share, platform_share, commission, invoice_id, ...o }) => o);
       const done = all(`${ORDER} WHERE o.captain_id = ? AND o.status IN ('delivered','returned') ORDER BY o.updated_at DESC LIMIT 100`, u.id)
-        .map(({ id, status, settled, subtotal, fee, shop, city, area, updated_at }) => ({ id, status, settled, subtotal, fee, shop, city, area, updated_at }));
-      const sum = one(`SELECT COALESCE(SUM(fee),0) AS earned, COUNT(*) AS trips, COALESCE(SUM(CASE WHEN settled = 0 THEN subtotal END),0) AS due
+        .map(({ id, status, settled, subtotal, fee, customer_fee, shop, city, area, updated_at }) => ({ id, status, settled, fee, handover: subtotal + customer_fee - fee, shop, city, area, updated_at }));
+      const sum = one(`SELECT COALESCE(SUM(fee),0) AS earned, COUNT(*) AS trips, COALESCE(SUM(CASE WHEN settled = 0 THEN ${HANDOVER} END),0) AS due
         FROM orders WHERE captain_id = ? AND status = 'delivered'`, u.id);
       return { available, mine, done, ...sum };
     },
@@ -372,13 +443,28 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
         orders: all(`${ORDER} ORDER BY o.id DESC LIMIT 100`),
         stats: one(`SELECT (SELECT COUNT(*) FROM shops) AS shops, (SELECT COUNT(*) FROM users WHERE role='captain') AS captains,
           (SELECT COUNT(*) FROM users WHERE role='customer') AS customers, (SELECT COUNT(*) FROM orders) AS orders,
-          (SELECT COALESCE(SUM(subtotal),0) FROM orders WHERE status='delivered') AS sales`),
+          (SELECT COALESCE(SUM(subtotal),0) FROM orders WHERE status='delivered') AS sales,
+          (SELECT COALESCE(SUM(commission - platform_share),0) FROM orders WHERE status='delivered') AS profit`),
       };
+    },
+    'GET /api/admin/invoices': ctx => {
+      need(ctx, 'admin');
+      issueInvoices();
+      return all(`SELECT i.*, s.name AS shop, u.phone FROM invoices i JOIN shops s ON s.id = i.shop_id JOIN users u ON u.id = s.owner_id
+        ORDER BY i.paid_at IS NOT NULL, i.month DESC, s.name LIMIT 500`);
+    },
+    'POST /api/admin/invoices/:id/:action': ctx => {
+      need(ctx, 'admin');
+      const paid = { paid: clock(), unpaid: null }[ctx.action];
+      if (paid === undefined) fail(404, 'غير موجود');
+      const r = run('UPDATE invoices SET paid_at = ? WHERE id = ? AND amount <> 0 AND (paid_at IS NULL) = ?', paid, ctx.id, paid ? 1 : 0);
+      return r.changes ? { ok: true } : fail(409, 'حالة الفاتورة تغيّرت، حدّث الصفحة');
     },
     'POST /api/admin/users/:id/:action': ctx => {
       need(ctx, 'admin');
       const status = { activate: 'active', block: 'blocked' }[ctx.action] ?? fail(404, 'غير موجود');
       const r = run(`UPDATE users SET status = ? WHERE id = ? AND role <> 'admin'`, status, ctx.id);
+      if (status === 'active') run('UPDATE shops SET trial_ends_at = ? WHERE owner_id = ? AND trial_ends_at IS NULL', trialEnd(clock()), ctx.id);
       return r.changes ? { ok: true, status } : fail(404, 'الحساب مش موجود');
     },
   };
@@ -484,7 +570,7 @@ export async function createApp({ dataDir, admin, secureCookies = false }) {
       res.end(JSON.stringify({ error: status === 500 ? 'صار خطأ عنا، جرّب كمان مرة' : err.message }));
     }
   });
-  server.on('close', () => db.close());
+  server.on('close', () => { clearInterval(invoiceTimer); db.close(); });
   return { server, db };
 }
 

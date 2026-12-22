@@ -14,6 +14,7 @@ const card = p => html`<a class="card" href="#/p/${p.id}"><div class="pic"><img 
   <span class="name">${p.name}</span><div class="price ${p.old_price ? 'sale' : ''}">${money(p.price)}${p.old_price ? html`<s class="num">${(p.old_price / 1000).toFixed(2)}</s>` : ''}</div>
   <span class="soft small">${p.shop}، ${p.city}</span></a>`;
 const list = (extra = {}) => api('GET', `products?${new URLSearchParams(Object.entries({ ...filter, page, ...extra }).filter(([, v]) => v))}`);
+const feeRow = fee => (fee ? sumRow('التوصيل', fee) : html`<div class="sum"><span>التوصيل</span><b class="sale">مجاني</b></div>`);
 const more = r => (r.more ? html`<button class="btn alt" data-act="more" style="justify-self:center">عرض المزيد</button>` : '');
 
 async function home() {
@@ -48,7 +49,7 @@ function productView() {
     ${v && v.stock > 0 && v.stock <= 3 ? html`<p class="sale">ضايل ${v.stock} بس</p>` : ''}
     ${p.try_image ? html`<button class="btn alt wide" data-act="tryon">${icons.camera}جرّبها بالكاميرا</button>` : ''}
     <button class="btn wide" data-act="add" ${p.stock ? '' : 'disabled'}>${p.stock ? 'أضف للسلة' : 'خلصت الكمية'}</button>
-    ${p.about ? html`<p style="white-space:pre-line">${p.about}</p>` : ''}<p class="soft small">الدفع نقداً عند الاستلام.</p></div></div>`;
+    ${p.about ? html`<p style="white-space:pre-line">${p.about}</p>` : ''}<p class="soft small">التوصيل مجاني إذا طلبت بـ ${money(state.config.freeDeliveryFrom)} أو أكثر من نفس المحل. الدفع نقداً عند الاستلام.</p></div></div>`;
 }
 const redraw = () => { document.querySelector('main').innerHTML = productView(); };
 
@@ -62,7 +63,7 @@ async function cartView() {
     <div class="qty"><button data-act="qty" data-v="${i.variant}" data-d="1" aria-label="زيادة" ${i.qty >= i.stock ? 'disabled' : ''}>+</button><b class="num">${i.qty}</b><button data-act="qty" data-v="${i.variant}" data-d="-1" aria-label="تنقيص">−</button></div></div>`;
   return html`<div class="stack" style="max-width:720px;margin:auto"><h1>السلة</h1>
     ${missing.map(m => html`<div class="note row between"><span>${m.name}: ${m.available ? `ضايل ${m.available} بس` : 'خلصت الكمية'}</span><button class="link" data-act="fix" data-v="${m.variant}" data-n="${m.available}">${m.available ? 'عدّل الكمية' : 'شيلها'}</button></div>`)}
-    ${quote.groups.map(g => html`<section class="panel stack"><h2>${g.shop} <span class="soft small">${g.city}</span></h2>${g.items.map(line)}<hr>${sumRow('التوصيل', g.fee)}</section>`)}
+    ${quote.groups.map(g => html`<section class="panel stack"><h2>${g.shop} <span class="soft small">${g.city}</span></h2>${g.items.map(line)}<hr>${feeRow(g.fee)}${g.to_free ? html`<a class="sale small" href="#/shop/${g.shop_id}">ضيف بـ ${money(g.to_free)} من ${g.shop} وبصير التوصيل مجاني</a>` : ''}</section>`)}
     ${quote.groups.length > 1 ? html`<p class="soft small">كل محل إله طلب وتوصيلة لحاله.</p>` : ''}
     ${sumRow('المجموع', quote.total, 'total')}
     ${missing.length ? '' : !state.user ? html`<hr>${authView('سجّل دخولك حتى تكمّل الطلب، وسلتك محفوظة.')}` : html`<h2>وين نوصّله؟</h2><form data-form="checkout">
@@ -78,7 +79,7 @@ async function orders() {
   if (!list.length) return empty('ما عندك طلبات لسا', 'طلباتك وحالتها رح تظهر هون.', html`<a class="btn" href="#/">تصفّح المنتجات</a>`);
   return html`<div class="stack" style="max-width:720px;margin:auto"><h1>طلباتي</h1>${list.map(o => html`<section class="panel stack">
     <div class="row between"><div><h2>${o.shop}</h2><span class="soft small">طلب <span class="num">${o.id}</span>، ${when(o.created_at)}</span></div>${statusTag(o.status)}</div>${steps(o.status)}
-    ${itemRows(o.items)}<hr>${sumRow('التوصيل', o.fee)}${sumRow('المجموع', o.subtotal + o.fee, 'total')}
+    ${itemRows(o.items)}<hr>${feeRow(o.customer_fee)}${sumRow('المجموع', o.subtotal + o.customer_fee, 'total')}
     ${['assigned', 'picked'].includes(o.status) ? html`<div class="row between"><span>الكابتن: ${o.captain}</span>${tel(o.captain_phone)}</div>` : ''}
     ${o.status === 'new' ? html`<button class="btn plain" data-act="cancel" data-id="${o.id}">إلغاء الطلب</button>` : ''}</section>`)}</div>`;
 }

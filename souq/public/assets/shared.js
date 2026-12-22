@@ -29,7 +29,7 @@ export async function api(method, path, body) {
   return data;
 }
 
-export const money = f => html`<span class="num">${(f / 1000).toFixed(2)}</span> د.أ`;
+export const money = f => html`<span class="num ltr">${(f / 1000).toFixed(2)}</span> د.أ`;
 export const fils = v => Math.round(Number(String(v).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 0x660).replace(/[٫,]/g, '.')) * 1000);
 export const when = ms => new Date(ms).toLocaleString('ar-JO-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 export const tel = p => html`<a class="btn plain" href="tel:${p}">اتصال <span class="ltr num">${p}</span></a>`;
@@ -93,7 +93,7 @@ export function drawTabs(name = current()[0]) {
 
 // ---------- الدخول والتسجيل ----------
 let registering = false;
-export function authView(intro = app.intro) {
+export function authView(intro = typeof app.intro === 'function' ? app.intro(state.config) : app.intro) {
   const cities = state.config.cities;
   return html`<div class="stack" style="max-width:420px;margin:auto">
     <div><h1>${registering ? 'حساب جديد' : 'تسجيل الدخول'}</h1>${intro ? html`<p class="soft">${intro}</p>` : ''}</div>

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server.js';
 
-let app, base, dir, productId, small, large;
+let app, base, dir, productId, small, large, time = Date.UTC(2026, 0, 10, 9);
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 function client(role) {
@@ -33,7 +33,7 @@ const stock = async id => ok(await buyer('GET', `/api/products/${productId}`)).v
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'souq-'));
-  app = await createApp({ dataDir: dir, admin: { phone: '0790000000', password: 'admin-password' } });
+  app = await createApp({ dataDir: dir, admin: { phone: '0790000000', password: 'admin-password' }, clock: () => time });
   await new Promise(r => app.server.listen(0, r));
   base = `http://localhost:${app.server.address().port}`;
   ok(await admin('POST', '/api/login', { role: 'admin', phone: '0790000000', password: 'admin-password' }));
@@ -82,7 +82,8 @@ test('رحلة الطلب كاملة لحد تسليم الفلوس', async () =
   ok(await winner('POST', `/api/captain/orders/${id}/pickup`));
   ok(await winner('POST', `/api/captain/orders/${id}/deliver`));
   let c = ok(await winner('GET', '/api/captain/orders'));
-  assert.deepEqual([c.earned, c.due, c.trips], [2000, 30000, 1]);
+  // 30 دينار: التوصيل مجاني، والكابتن أخذ أجرته من الكاش وسلّم الباقي
+  assert.deepEqual([c.earned, c.due, c.trips], [2000, 28000, 1]);
   ok(await shop('POST', `/api/merchant/orders/${id}/settle`));
   assert.equal((await shop('POST', `/api/merchant/orders/${id}/settle`)).status, 409);
   c = ok(await winner('GET', '/api/captain/orders'));
@@ -120,6 +121,47 @@ test('السعر من السيرفر، وتعديل المنتج ما بيمسح
   assert.equal((await shop2('PUT', `/api/merchant/products/${p.id}`, edit)).status, 404);
   ok(await shop('PUT', `/api/merchant/products/${p.id}`, edit));
   assert.equal(await stock(small), was - 1 + 10);
+});
+
+test('النسبة والتوصيل المجاني والفواتير الشهرية', async () => {
+  const deliver = async qty => {
+    const [id] = ok(await order(qty)).ids;
+    for (const a of ['accept', 'ready']) ok(await shop('POST', `/api/merchant/orders/${id}/${a}`));
+    for (const a of ['claim', 'pickup', 'deliver']) ok(await cap('POST', `/api/captain/orders/${id}/${a}`));
+    return id;
+  };
+  const q = async qty => ok(await buyer('POST', '/api/quote', { items: [{ variant: small, qty }], city: 'عمّان' })).groups[0];
+  assert.deepEqual((({ fee, to_free }) => [fee, to_free])(await q(1)), [2000, 15000]);
+  assert.deepEqual((({ fee, to_free }) => [fee, to_free])(await q(2)), [0, 0]);
+  assert.equal((await q(2)).commission, undefined, 'الزبون ما بيشوف نسبة المنصة');
+
+  // كانون الثاني: فترة مجانية، وفي طلب واحد بتوصيل مجاني، فالمنصة عليها نص التوصيل
+  time = Date.UTC(2026, 1, 1, 0);
+  const jan = ok(await shop('GET', '/api/merchant/invoices'));
+  assert.equal(jan.trial_ends_at, Date.UTC(2026, 2, 10, 9));
+  assert.deepEqual(jan.invoices.map(i => [i.month, i.orders, i.commission, i.credit, i.amount]), [['2026-01', 1, 0, 1000, -1000]]);
+
+  // بعد الفترة المجانية: 10% على الطلبين، ناقص نص توصيلة وحدة. والملغي ما عليه نسبة
+  time = Date.UTC(2026, 2, 10, 9);
+  await deliver(1);
+  await deliver(2);
+  const [cancelled] = ok(await order(1)).ids;
+  ok(await buyer('POST', `/api/orders/${cancelled}/cancel`));
+  let bills = ok(await shop('GET', '/api/merchant/invoices'));
+  assert.deepEqual((({ orders, sales, commission, credit, amount }) => [orders, sales, commission, credit, amount])(bills.current), [2, 45000, 4500, 1000, 3500]);
+  assert.equal(bills.invoices.length, 1, 'الشهر الحالي ما بينفوتر');
+  // آخر ساعة من آذار بتوقيت UTC هي نيسان بالأردن
+  time = Date.UTC(2026, 2, 31, 22);
+  bills = ok(await shop('GET', '/api/merchant/invoices'));
+  assert.equal(ok(await shop('GET', '/api/merchant/invoices')).invoices.length, 2, 'ما بتتكرر');
+  const march = bills.invoices[0];
+  assert.deepEqual([march.month, march.amount, march.lines.length], ['2026-03', 3500, 2]);
+  assert.equal(bills.current.orders, 0);
+  assert.equal(ok(await shop2('GET', '/api/merchant/invoices')).invoices.length, 0);
+  assert.equal((await shop('POST', `/api/admin/invoices/${march.id}/paid`)).status, 403);
+  ok(await admin('POST', `/api/admin/invoices/${march.id}/paid`));
+  assert.equal((await admin('POST', `/api/admin/invoices/${march.id}/paid`)).status, 409);
+  assert.ok(ok(await shop('GET', '/api/merchant/invoices')).invoices[0].paid_at);
 });
 
 test('إيقاف الحساب بيخفي المنتجات وبيمنع الدخول', async () => {

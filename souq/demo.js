@@ -20,8 +20,8 @@ const image = file => {
 const kids = shop('دكان الصغار', '0780000001', 'عمّان', 'جبل الحسين، قرب دوّار فراس', 'أواعي أولاد من عمر سنتين لـ 12 سنة.');
 const women = shop('بوتيك ياسمين', '0780000002', 'إربد', 'شارع الجامعة', 'فساتين وعبايات.');
 const men = shop('خزانة', '0780000003', 'عمّان', 'الصويفية، شارع الوكالات', 'لبس يومي وأحذية.');
-user('customer', 'ليان الزبونة', '0791111111', 'عمّان');
-user('captain', 'كابتن عمّان', '0770000001', 'عمّان');
+const buyer = user('customer', 'ليان الزبونة', '0791111111', 'عمّان');
+const captain = user('captain', 'كابتن عمّان', '0770000001', 'عمّان');
 user('captain', 'كابتن إربد', '0770000002', 'إربد');
 
 const add = (shopId, file, name, category, price, old, sizes, color, tryon, about) => {
@@ -40,6 +40,16 @@ add(women, 'dress', 'فستان كلوش', 'نسائي', 22500, 30000, ['S', 'M'
 add(women, 'blouse', 'بلوزة بأزرار', 'نسائي', 12500, null, ['S', 'M', 'L'], 'أخضر', true, 'قماش خفيف.');
 add(kids, 'star', 'بلوزة النجمة للأولاد', 'أطفال', 6500, null, ['4', '6', '8', '10'], 'أحمر', true, 'قطن 100%.');
 add(kids, 'kids', 'بلوزة مقلّمة للأولاد', 'أطفال', 5900, 7500, ['4', '6', '8', '10'], 'أصفر', true, 'قطن طري للصيف والشتا.');
+
+// «دكان الصغار» خلصت فترته المجانية وعنده مبيعات من الشهر الماضي، حتى تبين فاتورته
+const now = new Date(), lastMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 12, 9);
+db.prepare('UPDATE shops SET trial_ends_at = ?').run(Date.now() + 60 * 86400e3);
+db.prepare('UPDATE shops SET trial_ends_at = ? WHERE id = ?').run(lastMonth - 86400e3, kids);
+for (const [subtotal, free] of [[13000, 0], [35400, 1], [6500, 0]]) {
+  db.prepare(`INSERT INTO orders (customer_id,shop_id,captain_id,status,settled,subtotal,fee,customer_fee,shop_share,platform_share,commission,name,phone,city,area,address,created_at,updated_at,delivered_at)
+    VALUES (?,?,?,'delivered',1,?,2000,?,?,?,?,'ليان الزبونة','0791111111','عمّان','خلدا','عمارة 12',?,?,?)`)
+    .run(buyer, kids, captain, subtotal, free ? 0 : 2000, free * 1000, free * 1000, subtotal / 10, lastMonth, lastMonth, lastMonth);
+}
 
 // بيشتغل على هالجهاز بس، لأن كلمات السر التجريبية معروفة
 const port = process.env.PORT ?? 3000;
