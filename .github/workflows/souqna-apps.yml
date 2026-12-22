@@ -1,0 +1,62 @@
+name: Souqna apps
+# بيبني تطبيقات أندرويد وآيفون على أجهزة GitHub، فما في حاجة لجهاز ماك.
+# عنوان السيرفر بينحط بـ Settings > Secrets and variables > Actions > Variables باسم SOUQ_API
+on:
+  push:
+    branches: [main, claude/tender-noether-s204dw]
+    paths: ['souq/public/**', 'souq/mobile/**', '.github/workflows/souqna-apps.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: souqna-apps-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SOUQ_API: ${{ vars.SOUQ_API || 'https://example.com' }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [app, merchant, captain]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+        working-directory: souq/mobile
+      - run: node build.mjs ${{ matrix.app }} android
+        working-directory: souq/mobile
+      - run: ./gradlew assembleDebug
+        working-directory: souq/mobile/build/${{ matrix.app }}/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: souqna-${{ matrix.app }}-android
+          path: souq/mobile/build/${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk
+
+  # بدون توقيع: بيتأكد إن التطبيق بينبني للآيفون. النشر على App Store بده حساب Apple Developer
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [app, merchant, captain]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        working-directory: souq/mobile
+      - run: node build.mjs ${{ matrix.app }} ios
+        working-directory: souq/mobile
+      - run: >-
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release
+          -sdk iphoneos -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO -derivedDataPath dd build
+        working-directory: souq/mobile/build/${{ matrix.app }}/ios/App

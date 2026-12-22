@@ -1,9 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../server.js';
+import { DatabaseSync } from 'node:sqlite';
+import { backup, createApp } from '../server.js';
 
 let app, base, dir, productId, small, large, time = Date.UTC(2026, 0, 10, 9);
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -182,6 +183,17 @@ test('تطبيق التليفون بيدخل برمز بدل الكوكي', asyn
   assert.equal((await me({ authorization: `Bearer ${token}` })).phone, '0791111111');
   assert.equal(await me({ authorization: `Bearer ${token}`, 'x-app': 'admin' }), null);
   assert.equal((await fetch(`${base}/api/me`, { headers: { origin: 'https://evil.example' } })).headers.get('access-control-allow-origin'), null);
+});
+
+test('النسخ الاحتياطي سليم وبيحتفظ بآخر 7 أيام', async () => {
+  for (let d = 1; d <= 9; d++) await backup(app.db, dir, Date.UTC(2026, 0, d));
+  await backup(app.db, dir, Date.UTC(2026, 0, 9));
+  const files = readdirSync(join(dir, 'backups')).sort();
+  assert.deepEqual([files.length, files[0]], [7, 'souq-2026-01-03.db']);
+  const copy = new DatabaseSync(join(dir, 'backups', files[6]), { readOnly: true });
+  assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  assert.ok(copy.prepare('SELECT COUNT(*) AS n FROM orders').get().n > 0);
+  copy.close();
 });
 
 test('ملفات السيرفر محمية ومحاولات الدخول محدودة', async () => {

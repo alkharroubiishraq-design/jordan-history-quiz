@@ -2,8 +2,8 @@ import http from 'node:http';
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip as gzipCb } from 'node:zlib';
-import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, normalize, sep } from 'node:path';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, transaction } from './db.js';
 import {
@@ -574,12 +574,30 @@ export async function createApp({ dataDir, admin, secureCookies = false, clock =
   return { server, db };
 }
 
+/** نسخة كاملة وسليمة من قاعدة البيانات لكل يوم، وبنحتفظ بآخر 7 */
+export async function backup(db, dataDir, now = Date.now()) {
+  const dir = join(dataDir, 'backups'), file = join(dir, `souq-${new Date(now).toISOString().slice(0, 10)}.db`), temp = `${file}.tmp`;
+  await mkdir(dir, { recursive: true });
+  await rm(temp, { force: true });
+  db.prepare('VACUUM INTO ?').run(temp);
+  await rename(temp, file);
+  const old = (await readdir(dir)).filter(f => /^souq-[\d-]+\.db$/.test(f)).sort().slice(0, -7);
+  await Promise.all(old.map(f => rm(join(dir, f))));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { PORT = 3000, DATA_DIR = 'data', ADMIN_PHONE, ADMIN_PASSWORD, NODE_ENV } = process.env;
-  const { server } = await createApp({
-    dataDir: join(process.cwd(), DATA_DIR),
+  const dataDir = resolve(DATA_DIR);
+  const { server, db } = await createApp({
+    dataDir,
     admin: ADMIN_PHONE && ADMIN_PASSWORD ? { phone: ADMIN_PHONE, password: ADMIN_PASSWORD } : null,
     secureCookies: NODE_ENV === 'production',
   });
   server.listen(PORT, () => console.log(`${APP_NAME}: http://localhost:${PORT}`));
+
+  const save = () => backup(db, dataDir).catch(e => console.error('النسخ الاحتياطي فشل', e));
+  await save();
+  setInterval(save, DAY / 4).unref();
+  // الاستضافة بتبعت SIGTERM قبل كل تحديث: منخلّص الطلبات المفتوحة ومنسكّر قاعدة البيانات
+  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { server.close(() => process.exit(0)); server.closeIdleConnections(); setTimeout(() => process.exit(0), 10_000).unref(); });
 }

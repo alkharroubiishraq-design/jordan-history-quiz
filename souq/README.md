@@ -48,7 +48,19 @@
 كل المعالجة على جهاز الزبون، والفيديو ما بينرفع ولا بينحفظ. الرسم ثنائي الأبعاد: بيعطي فكرة عن الشكل، مش عن القياس.
 الكاميرا بتشتغل بس على HTTPS أو localhost.
 
-## التشغيل الحقيقي
+## الاستضافة على Render
+
+الإعدادات جاهزة بملف `render.yaml` بأول المستودع: سيرفر Starter بفرانكفورت وقرص دائم 2 غيغا.
+
+1. اعمل حساب على render.com وادخل بحساب GitHub.
+2. New > Blueprint، واختار هالمستودع، والفرع `claude/tender-noether-s204dw`.
+3. حط `ADMIN_PHONE` (رقم أردني) و`ADMIN_PASSWORD` (10 أحرف أو أكثر)، واكبس Apply.
+4. بعد ما يخلص بيعطيك رابط `https://...onrender.com`. الإدارة على `/admin/`.
+
+لا تستخدم الخطة المجانية: ما فيها قرص دائم، والبيانات بتنمسح مع كل تحديث.
+السيرفر بيعمل نسخة من قاعدة البيانات كل يوم بمجلد `backups` وبيحتفظ بآخر 7. النسخ على نفس القرص، فنزّل نسخة عندك كل فترة.
+
+## التشغيل على أي سيرفر ثاني
 
     NODE_ENV=production PORT=3000 DATA_DIR=data ADMIN_PHONE=07XXXXXXXX ADMIN_PASSWORD='...' npm start
 
@@ -65,7 +77,13 @@
 المشاريع بتطلع بـ `mobile/build/<app>/android` و `mobile/build/<app>/ios`.
 
 - **أندرويد:** `cd build/app/android && ./gradlew assembleDebug` (لازم Android SDK)، وللنشر حساب Google Play Console.
-- **آيفون:** افتح `build/app/ios/App/App.xcodeproj` بـ Xcode على جهاز ماك، وللنشر حساب Apple Developer.
+- **آيفون:** بده Xcode، يعني ماك أو GitHub (تحت). وللنشر حساب Apple Developer.
+
+### بدون جهاز ماك
+
+`.github/workflows/souqna-apps.yml` بيبني تطبيقات أندرويد وآيفون على أجهزة GitHub مع كل تعديل.
+حط رابط السيرفر بـ Settings > Secrets and variables > Actions > Variables باسم `SOUQ_API`، وشغّل البناء كمان مرة. ملفات أندرويد (APK) بتلاقيها تحت Artifacts بصفحة البناء.
+بناء الآيفون هلأ بدون توقيع. التوقيع والرفع على App Store بينضافوا بعد ما يصير في حساب Apple Developer.
 
 المجلد `build` بينعمل من جديد كل مرة، فالتعديل بيكون على `public/` أو `build.mjs`.
 

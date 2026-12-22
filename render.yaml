@@ -1,0 +1,28 @@
+# إعدادات استضافة «سوقنا» على Render. الشرح: souq/README.md
+services:
+  - type: web
+    name: souqna
+    runtime: node
+    plan: starter # أصغر خطة بتدعم قرص دائم
+    region: frankfurt # أقرب منطقة للأردن
+    branch: claude/tender-noether-s204dw
+    rootDir: souq
+    buildCommand: npm test
+    startCommand: npm start
+    healthCheckPath: /api/config
+    disk:
+      name: souqna-data
+      mountPath: /var/data
+      sizeGB: 2 # بينزاد بعدين، بس ما بينقص
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      # Render بيسألك عنهم وقت الإنشاء، وما بينحفظوا بالكود
+      - key: ADMIN_PHONE
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
