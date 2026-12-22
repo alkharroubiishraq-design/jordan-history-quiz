@@ -32,7 +32,10 @@ for (const [key, app] of Object.entries(APPS)) {
   mkdirSync(www, { recursive: true });
   cpSync(join(pub, key), join(www, key), { recursive: true });
   cpSync(join(pub, 'assets'), join(www, 'assets'), { recursive: true });
-  if (key !== 'app') { rmSync(join(www, 'assets/vision'), { recursive: true }); rmSync(join(www, 'assets/tryon.js')); }
+  // كل تطبيق بياخذ نموذج الذكاء الاصطناعي اللي بيستخدمه بس
+  if (key === 'captain') rmSync(join(www, 'assets/vision'), { recursive: true });
+  else rmSync(join(www, 'assets/vision', key === 'app' ? 'segment.task' : 'pose.task'));
+  if (key !== 'app') rmSync(join(www, 'assets/tryon.js'));
   cpSync(join(www, key, 'index.html'), join(www, 'index.html'));
   writeFileSync(join(www, 'api.js'), `globalThis.SOUQ_API = ${JSON.stringify(api)};\n`);
   // نفس حماية الموقع: التطبيق ما بيتصل إلا بسيرفرنا، حتى مكتبة تتبّع الجسم ما بتقدر تبعت إشي لبرا

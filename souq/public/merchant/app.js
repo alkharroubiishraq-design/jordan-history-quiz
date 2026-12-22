@@ -1,5 +1,5 @@
 import { accountPanel, api, authView, empty, field, fils, go, html, itemRows, money, options, pendingView, render, src, start, state, statusTag, sumRow, tel, toast, when } from '/assets/shared.js';
-import { cutout, shrink } from '/merchant/image.js';
+import { openStudio } from '/merchant/studio.js';
 
 let draft = null, newOrders = 0;
 const need = view => async arg => {
@@ -50,9 +50,9 @@ const variantRow = (v, i) => html`<div class="variant f"><input data-v="${i}" da
 const tryPart = () => (draft.try_image ? html`<p class="small">اسحب الدائرتين وحطهم على كتاف القطعة بالضبط.</p><div class="anchor"><img src="${src(draft.try_image)}" alt="القطعة بدون خلفية" draggable="false">
     ${[0, 2].map(i => html`<button type="button" data-anchor="${i}" style="left:${draft.try_anchor[i] * 100}%;top:${draft.try_anchor[i + 1] * 100}%" aria-label="كتف، حرّكه بالسحب أو بالأسهم"></button>`)}</div>
     <button type="button" class="link" data-act="dropTry">شيل صورة التجربة</button>`
-  : html`<p class="small soft">صوّر البلوزة لحالها من قدّام، مفرودة على أرضية بلون واحد غير لونها. إحنا منشيل الخلفية.</p><label class="photo">صورة للتجربة<input type="file" accept="image/*" id="tryImage"></label>`);
+  : html`<p class="small soft">اختار صورة المنتج فوق، وعلّم على «خلّي الزبون يجرّبها بالكاميرا».</p>`);
 const editView = () => html`<h1>${draft.id ? 'تعديل المنتج' : 'منتج جديد'}</h1><form data-form="product">
-  <label class="photo"><span>صورة المنتج</span>${draft.image ? html`<img src="${src(draft.image)}" alt="">` : ''}<input type="file" accept="image/*" id="image"></label>
+  <label class="photo"><span>صوّر القطعة أو اختار صورة، وإحنا منرتّبها</span>${draft.image ? html`<img src="${src(draft.image)}" alt="">` : ''}<input type="file" accept="image/*" id="image"></label>
   ${field('اسم المنتج', 'name', 'required maxlength="120"', draft.name)}
   <label class="f">القسم<select name="category">${options(state.config.categories, draft.category)}</select></label>
   <div class="two">${field('السعر بالدينار', 'price', 'required inputmode="decimal"', draft.price)}${field('قبل الخصم (اختياري)', 'old_price', 'inputmode="decimal"', draft.old_price)}</div>
@@ -104,22 +104,23 @@ start({
 
 document.addEventListener('input', e => { const { v, k } = e.target.dataset; if (v !== undefined && k) draft.variants[v][k] = e.target.value; });
 document.addEventListener('change', async e => {
-  const file = e.target.files?.[0], mine = draft, which = e.target.id;
-  if (!file || !['image', 'tryImage'].includes(which)) return;
+  const file = e.target.files?.[0], mine = draft;
+  if (!file || e.target.id !== 'image') return;
   const label = e.target.closest('.photo');
-  label.setAttribute('aria-busy', 'true');
   try {
+    const shot = await openStudio(file);
+    if (!shot) return;
     toast('عم نرفع الصورة…');
-    const data = which === 'image' ? await shrink(file) : await cutout(file);
-    const { image } = await api('POST', 'merchant/image', { data });
+    const [main, piece] = await Promise.all([shot.image, shot.piece].map(data => data && api('POST', 'merchant/image', { data })));
     if (draft !== mine) return;
-    if (which === 'image') {
-      draft.image = image;
-      label.querySelector('img')?.remove();
-      label.insertAdjacentHTML('beforeend', html`<img src="${src(image)}" alt="">`);
-    } else { draft.try_image = image; draft.try_anchor = [0.27, 0.1, 0.73, 0.1]; drawTry(); }
+    draft.image = main.image;
+    draft.try_image = piece ? piece.image : null;
+    draft.try_anchor = piece ? [0.27, 0.08, 0.73, 0.08] : null;
+    label.querySelector('img')?.remove();
+    label.insertAdjacentHTML('beforeend', html`<img src="${src(main.image)}" alt="">`);
+    drawTry();
     toast('الصورة جاهزة');
-  } catch (err) { toast(err.message); } finally { label.removeAttribute('aria-busy'); e.target.value = ''; }
+  } catch (err) { toast(err.message); } finally { e.target.value = ''; }
 });
 
 // تحديد مكان الكتفين على صورة التجربة
