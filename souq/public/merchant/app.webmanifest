@@ -1,0 +1,2 @@
+{ "id": "/merchant/", "name": "سوقنا للمحلات", "short_name": "سوقنا للمحلات", "lang": "ar", "dir": "rtl", "start_url": "/merchant/", "scope": "/merchant/", "display": "standalone",
+  "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "/assets/icon-merchant.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }] }

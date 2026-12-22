@@ -1,0 +1,2 @@
+{ "id": "/admin/", "name": "إدارة سوقنا", "short_name": "إدارة سوقنا", "lang": "ar", "dir": "rtl", "start_url": "/admin/", "scope": "/admin/", "display": "standalone",
+  "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "/assets/icon-admin.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }] }

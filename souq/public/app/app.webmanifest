@@ -1,0 +1,2 @@
+{ "id": "/app/", "name": "سوقنا", "short_name": "سوقنا", "lang": "ar", "dir": "rtl", "start_url": "/app/", "scope": "/app/", "display": "standalone",
+  "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "/assets/icon-app.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }] }

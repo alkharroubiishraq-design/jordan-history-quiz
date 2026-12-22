@@ -1,0 +1,2 @@
+{ "id": "/captain/", "name": "سوقنا كابتن", "short_name": "سوقنا كابتن", "lang": "ar", "dir": "rtl", "start_url": "/captain/", "scope": "/captain/", "display": "standalone",
+  "background_color": "#ffffff", "theme_color": "#ffffff", "icons": [{ "src": "/assets/icon-captain.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }] }
