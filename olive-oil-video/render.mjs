@@ -1,0 +1,14 @@
+// node render.mjs --w 540 --h 960 --dsf 1 --fps 24 --out out/preview.mp4 [--workers 4] [--stills 1,5,9] [--audio x.wav]
+import http from 'http';import fs from 'fs';import path from 'path';import {spawn} from 'child_process';import {createRequire} from 'module';
+const {chromium}=createRequire('/')('playwright');
+const a={w:540,h:960,dsf:1,fps:24,workers:4,out:'out/preview.mp4'};for(let i=2;i<process.argv.length;i+=2)a[process.argv[i].slice(2)]=process.argv[i+1];for(const k of['w','h','dsf','fps','workers'])a[k]=+a[k];
+const root=path.dirname(new URL(import.meta.url).pathname),mt={'.html':'text/html','.js':'text/javascript','.json':'application/json','.woff2':'font/woff2'};
+const srv=http.createServer((q,r)=>{const f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(!f.startsWith(root)||!fs.existsSync(f)){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':mt[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(r)}).listen(0,'127.0.0.1');await new Promise(r=>srv.on('listening',r));
+const url=`http://127.0.0.1:${srv.address().port}/index.html`,dir=path.join(root,'out/frames');fs.rmSync(dir,{recursive:true,force:true});fs.mkdirSync(dir,{recursive:true});
+const open=async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});const p=await b.newPage({viewport:{width:a.w,height:a.h},deviceScaleFactor:a.dsf});p.on('pageerror',e=>console.log('PAGEERR',e.message));p.on('console',m=>m.type()==='error'&&console.log('ERR',m.text()));await p.goto(url);await p.waitForFunction('window.ready',null,{timeout:90000});return[b,p]};
+const shot=async(p,t,f)=>{await p.evaluate(t=>renderAt(t),t);await p.screenshot({path:f,type:'jpeg',quality:94,timeout:120000})};
+const T0=Date.now();
+if(a.stills){const ts=a.stills.split(',').map(Number);await Promise.all([...Array(Math.min(a.workers,ts.length))].map(async(_,w)=>{const[b,p]=await open();for(let i=w;i<ts.length;i+=a.workers)await shot(p,ts[i],path.join(root,`out/still_${String(i).padStart(2,'0')}.jpg`));await b.close()}))}
+else{let n=0,next=0;await Promise.all([...Array(a.workers)].map(async()=>{const[b,p]=await open();n=Math.round(await p.evaluate('total')*a.fps);while(next<n){const i=next++;await shot(p,i/a.fps,`${dir}/${String(i).padStart(5,'0')}.jpg`);if(i%100===0)console.log(i,'/',n,((Date.now()-T0)/1000|0)+'s')}await b.close()}));
+ await new Promise((ok,no)=>spawn('ffmpeg',['-y','-loglevel','error','-framerate',a.fps,'-i',`${dir}/%05d.jpg`,...(a.audio?['-i',a.audio,'-c:a','aac','-b:a','192k','-shortest']:[]),'-c:v','libx264','-crf','17','-preset','medium','-pix_fmt','yuv420p','-movflags','+faststart',path.join(root,a.out)],{stdio:'inherit'}).on('close',c=>c?no(Error('ffmpeg '+c)):ok()))}
+console.log('done',(Date.now()-T0)/1000|0,'s');srv.close();

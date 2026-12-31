@@ -1,0 +1,1 @@
+{"name":"olive-oil-video","private":true,"type":"module","scripts":{"preview":"node render.mjs --w 540 --h 960 --fps 24 --out out/preview.mp4"},"dependencies":{"three":"^0.170.0","@fontsource/cairo":"^5.0.0"}}
