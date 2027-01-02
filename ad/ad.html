@@ -1,0 +1,97 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<style>
+@font-face{font-family:C;font-weight:600;src:url(fonts/cairo-arabic-600-normal.woff2)}
+@font-face{font-family:C;font-weight:800;src:url(fonts/cairo-arabic-800-normal.woff2)}
+@font-face{font-family:C;font-weight:900;src:url(fonts/cairo-arabic-900-normal.woff2)}
+@font-face{font-family:L;font-weight:600;src:url(fonts/cairo-latin-600-normal.woff2)}
+@font-face{font-family:L;font-weight:800;src:url(fonts/cairo-latin-800-normal.woff2)}
+@font-face{font-family:L;font-weight:900;src:url(fonts/cairo-latin-900-normal.woff2)}
+*{box-sizing:border-box;margin:0}
+:root{--gold:#D9B360;--ink:#FBF3E6;--wine:#8C2F39}
+body{width:1080px;height:1920px;overflow:hidden;position:relative;background:#12100e;color:var(--ink);font-family:L,C;font-weight:600}
+.bg{position:absolute;inset:0;background:radial-gradient(900px 700px at 50% 40%,#3a2418,transparent 70%),#12100e}
+#grain{position:absolute;inset:0;width:100%;height:100%;opacity:.10;mix-blend-mode:overlay}
+.brand{position:absolute;top:78px;inset-inline:0;display:flex;justify-content:center;align-items:center;gap:18px;font-weight:800;font-size:40px}
+.brand svg{width:58px;height:58px;color:var(--gold)}
+.win{position:absolute;overflow:hidden;border-radius:34px;box-shadow:0 30px 90px #000a;background:#000}
+.win::after{content:"";position:absolute;inset:0;border:3px solid #d9b360b0;border-radius:inherit}
+.win img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.win img.glow{mix-blend-mode:screen;filter:blur(26px) brightness(.9) contrast(1.9);opacity:.38}
+.win .vig{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,transparent 52%,#0009 115%)}
+.win canvas{position:absolute;inset:0;width:100%;height:100%;mix-blend-mode:screen}
+.chip{position:absolute;bottom:34px;right:34px;background:#0d0a08d0;border-radius:20px;padding:12px 28px;font-size:36px;font-weight:800;display:flex;gap:16px;align-items:center}
+.chip i{width:14px;height:14px;border-radius:50%;background:var(--gold)}
+.h{position:absolute;inset-inline:40px;text-align:center;font-weight:900;font-size:104px;line-height:1.28;white-space:nowrap}
+.h b,.gold{color:var(--gold);font-weight:900}
+.s{position:absolute;inset-inline:60px;text-align:center;font-size:44px;color:#e9dcc6}
+.scene{position:absolute;inset:0;overflow:hidden}
+.card{position:absolute;top:300px;inset-inline:48px;background:#FBF8F2;color:#2A241D;border-radius:40px;padding:52px 46px 50px;box-shadow:0 40px 120px #000b}
+.tag{display:inline-block;background:#F1E1C8;color:var(--wine);font-weight:800;font-size:34px;border-radius:99px;padding:8px 30px}
+.q{font-weight:800;font-size:57px;line-height:1.55;margin:26px 0 34px}
+.o{display:flex;align-items:center;gap:28px;border:3px solid #E4D9C5;background:#fff;border-radius:26px;padding:20px 28px;font-size:48px;font-weight:800;margin-top:22px;position:relative}
+.o span{width:74px;height:74px;border-radius:50%;background:#F1E1C8;color:var(--wine);display:grid;place-items:center;font-size:38px}
+.o svg{position:absolute;left:30px;width:60px;height:60px}
+.timer{position:absolute;top:1390px;left:50%;width:210px;height:210px;margin-left:-105px}
+.timer div{position:absolute;inset:0;display:grid;place-items:center;font-size:112px;font-weight:900;line-height:1}
+.cta{position:absolute;top:1508px;left:50%;width:700px;margin-left:-350px;text-align:center;background:linear-gradient(180deg,#e9c878,#c4963c);color:#2b1707;font-weight:900;font-size:60px;border-radius:99px;padding:20px 0 26px;overflow:hidden}
+.cta u{position:absolute;top:0;bottom:0;width:120px;background:linear-gradient(90deg,transparent,#fff9,transparent);transform:skewX(-20deg)}
+#fx{position:absolute;inset:0}
+</style><body>
+<div class="bg"></div>
+<div class="scene" id="A"><div class="win" id="w" style="left:48px;top:186px;width:984px;height:1094px"><img id="im"><img id="im2" class="glow"><div class="vig"></div><canvas id="dust" width="492" height="547"></canvas><div class="chip"><i></i><span id="chip"></span></div></div>
+<div class="h" id="h1" style="top:1306px"></div><div class="h" id="h2" style="top:1436px"></div><div class="s" id="s1" style="top:1590px"></div></div>
+<div class="scene" id="Q"><div class="win" style="inset:0;border-radius:0;filter:blur(16px) brightness(.38);transform:scale(1.08)"><img id="qb"></div>
+<div class="card"><div class="tag">الدرس الثالث · مملكة الأنباط</div><div class="q">من المعالم النبطية التي تمثّل النحت من الأعلى إلى الأسفل:</div><div id="opts"></div></div>
+<div class="timer"><svg viewBox="0 0 210 210"><circle cx="105" cy="105" r="92" fill="#0009" stroke="#fff3" stroke-width="12"/><circle id="ring" cx="105" cy="105" r="92" fill="none" stroke="#D9B360" stroke-width="12" stroke-linecap="round" transform="rotate(-90 105 105)" pathLength="100" stroke-dasharray="100 100"/></svg><div id="num"></div></div>
+<div class="h" id="qa" style="top:1400px"></div><canvas id="fx" width="1080" height="1920"></canvas></div>
+<div class="scene" id="E"><div id="tri"></div>
+<div class="h" id="big" style="top:930px;font-size:250px;line-height:1.15;color:var(--gold)"></div><div class="h" id="e1" style="top:1212px;font-size:84px">سؤال بتاريخ الأردن</div>
+<div class="s" id="e2" style="top:1366px;font-size:46px">6 دروس · تصحيح فوري · مراجعة كاملة</div><div class="cta" id="cta">جرّب الامتحان هسا<u></u></div></div>
+<div class="brand" id="br"><svg viewBox="0 0 48 48"><path d="M10 30 L20 12 L28 12 L38 30 L30 30 L24 18 L18 30 Z" fill="currentColor"/><rect x="14" y="32" width="20" height="4" rx="1.5" fill="currentColor" opacity=".7"/></svg>امتحان تاريخ الأردن</div>
+<canvas id="grain" width="540" height="960"></canvas>
+<script>
+const $=i=>document.getElementById(i),BEAT=14,cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),out=x=>1-Math.pow(1-cl(x),4),back=x=>{x=cl(x);const c=1.9;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
+const S=[{n:'petra',a:0,b:112,o:8,chip:'البترا · الأنباط',h1:'بتعرف تاريخ',h2:'<b>بلدك صح؟</b>',s:''},
+{n:'jerash',a:112,b:196,o:0,chip:'جرش · العصر الروماني',h1:'من ساحات',h2:'<b>جرش</b>',s:''},
+{n:'amra',a:196,b:280,o:0,chip:'قصير عمرة · العصر الأموي',h1:'لقصور',h2:'<b>الأمويين بالبادية</b>',s:''}];
+const Q0=280,CD=23*BEAT,RV=29*BEAT,E0=33*BEAT,END=41*BEAT;window.END=END;
+const src=(n,f)=>`frames/${n}/${String(f).padStart(4,'0')}.png`;
+const O=['الخزنة','السيق','قصر البنت','القنوات المائية'],LT='أبجد';
+$('opts').innerHTML=O.map((o,i)=>`<div class="o"><span>${LT[i]}</span>${o}${i?'':'<svg viewBox="0 0 16 16" fill="none"><path d="M3 8.5L6.2 11.5L13 4.5" stroke="#3F7857" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1"/></svg>'}</div>`).join('');
+$('tri').innerHTML=S.map((s,i)=>`<div class="win t" style="top:200px;height:680px;width:318px;left:${714-i*333}px"><img><div class="vig"></div></div>`).join('');
+let sd=1;const R=()=>(sd=(sd*16807)%2147483647)/2147483647;
+const P=[...Array(70)].map(()=>({x:R(),y:R(),v:.2+R(),s:.5+R()*1.6,p:R()*6}));
+const K=[...Array(110)].map(()=>({a:-Math.PI*R(),v:12+R()*30,c:['#D9B360','#8C2F39','#FBF3E6','#3F7857'][R()*4|0],w:10+R()*16,r:R()*6,l:R()<.5?0:1}));
+function rise(e,x,d=60){const k=out(x);e.style.opacity=cl(x*1.6);e.style.transform=`translateY(${(1-k)*d}px)`}
+async function set(im,u){if(im.getAttribute('src')!==u){im.src=u}await im.decode()}
+window.draw=async f=>{
+ $('A').style.display=f<Q0?'':'none';$('Q').style.display=f>=Q0&&f<E0?'':'none';$('E').style.display=f>=E0?'':'none';
+ const w=[];
+ if(f<Q0){const s=S.find(s=>f<s.b),l=f-s.a;w.push(set($('im'),src(s.n,l+s.o)),set($('im2'),src(s.n,l+s.o)));
+  $('chip').textContent=s.chip;$('h1').textContent=s.h1;$('h2').innerHTML=s.h2;
+  const first=s.a===0;rise($('h1'),first?1:l/12);rise($('h2'),first?(l-14)/12:(l-5)/12);
+  const z=first?1:1+.05*(1-out(l/14));$('w').style.transform=`scale(${z})`;
+  $('w').style.filter=`brightness(${first?1:1+1.3*(1-out(l/9))}) ${s.n==='jerash'?'contrast(1.12) saturate(1.22)':s.n==='amra'?'contrast(1.05) saturate(1.05)':'contrast(1.06) saturate(1.04)'}`;
+  window.FX||=(l,w)=>{ // project the camp fire (scenes.py coordinates) into the window
+   const t=l/84,c=[-8.2+5*t,-14.2+t,1.1+.5*t],q=[1.3+.4*t,1,5],n=v=>{const m=Math.hypot(...v);return v.map(a=>a/m)},x=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],d=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+   const z=n(q.map((v,i)=>v-c[i])),r=n(x(z,[0,0,1])),u=x(r,z),p=[-4.6-c[0],-5-c[1],.5-c[2]],k=21/18/d(p,z)*246;return w?273-d(p,u)*k:246+d(p,r)*k};
+  const c=$('dust').getContext('2d');c.clearRect(0,0,492,547);
+  if(s.n!=='amra')for(const p of P){const t=f/24,x=((p.x+t*.02*p.v+.01*Math.sin(t+p.p))%1)*492,y=((p.y-t*.015*p.v+2)%1)*547;c.fillStyle=`rgba(255,214,150,${.16+.16*Math.sin(t*1.5+p.p)})`;c.beginPath();c.arc(x,y,p.s,0,7);c.fill()}
+  else for(let i=0;i<22;i++){const p=P[i],t=((f/24*.5*p.v+p.x)%1);c.fillStyle=`rgba(255,150,50,${.8*(1-t)})`;c.beginPath();c.arc(FX(l)+Math.sin(p.p+t*5)*14*t,FX(l,1)-t*150,1.3*(1-t*.5),0,7);c.fill()}
+ }else if(f<E0){const l=f-Q0;w.push(set($('qb'),src('petra',119)));
+  const cd=document.querySelector('.card');cd.style.transform=`translateY(${(1-out(l/14))*260}px)`;cd.style.opacity=cl(l/7);
+  const rv=f>=RV,r=f-RV;
+  document.querySelectorAll('.o').forEach((o,i)=>{const k=(l-8-i*3)/10;let sc=1;o.style.opacity=cl(k*1.5)*(rv&&i?1-.62*out(r/8):1);
+   if(!i){const g=rv?out(r/6):0;o.style.background=g?`rgb(${255-27*g},${255-16*g},${255-25*g})`:'#fff';o.style.borderColor=g?'#3F7857':'#E4D9C5';sc=rv?1+.05*Math.sin(Math.PI*cl(r/10)):1;o.querySelector('path').style.strokeDashoffset=rv?1-out((r-2)/9):1;o.querySelector('svg').style.opacity=rv?1:0}
+   o.style.transform=`translateX(${(1-out(k))*90}px) scale(${sc})`});
+  const t=document.querySelector('.timer'),c=(f-CD)/(2*BEAT);t.style.opacity=rv?0:cl((f-CD+8)/8);
+  const n=Math.floor(cl(c,0,2.999)),fr=cl(c,0,2.999)-n;$('num').textContent=3-n;$('num').style.transform=`scale(${1+.35*(1-out(fr*3))})`;$('ring').style.strokeDashoffset=100*cl(c/3);
+  $('qa').innerHTML='عرفتها؟ <b>برافو!</b>';$('qa').style.opacity=rv?1:0;$('qa').style.transform=`scale(${rv?back(r/10):0})`;
+  const x=$('fx').getContext('2d');x.clearRect(0,0,1080,1920);if(rv)for(const k of K){const px=(k.l?1080:0)+(k.l?-1:1)*Math.abs(Math.cos(k.a))*k.v*r*.95*Math.exp(-r*.018),py=1150+Math.sin(k.a)*k.v*r*1.1+.55*r*r;x.save();x.translate(px,py);x.rotate(k.r+r*.2);x.globalAlpha=cl((54-r)/12);x.fillStyle=k.c;x.fillRect(-k.w/2,-k.w/4,k.w,k.w/2*Math.abs(Math.cos(r*.25+k.r))+2);x.restore()}
+ }else{const l=f-E0;document.querySelectorAll('.t').forEach((e,i)=>{const s=S[i];w.push(set(e.querySelector('img'),src(s.n,i?Math.min(83,l%84):Math.min(119,60+(l>>1)))));const k=(l-i*3)/14;e.style.opacity=cl(k*2);e.style.transform=`translateY(${(1-out(k))*(i%2?-180:180)}px)`});
+  $('big').textContent=Math.round(481*out((l-6)/30));rise($('big'),(l-4)/12);rise($('e1'),(l-10)/12);rise($('e2'),(l-18)/12);
+  const k=(l-26)/12;$('cta').style.opacity=cl(k*2);$('cta').style.transform=`scale(${k<1?back(k):1+.022*Math.sin((l-38)/BEAT*Math.PI)})`;document.querySelector('.cta u').style.left=`${-200+((l-36)%56)*26}px`}
+ const g=$('grain').getContext('2d');if(!window.G){window.G=[0,1,2,3].map(()=>{const d=g.createImageData(540,960);for(let i=0;i<d.data.length;i+=4){d.data[i]=d.data[i+1]=d.data[i+2]=R()*255;d.data[i+3]=255}return d})}g.putImageData(G[f%4],0,0);
+ await Promise.all(w);await document.fonts.ready;
+};
+</script>
